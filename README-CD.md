@@ -188,6 +188,61 @@ Running `sudo systemctl status webhook.service` verified that the service is bot
 
 *This screenshot shows `systemctl status webhook.service` reporting the service as `enabled` and `active (running)`.*
 
+## Part 3 - Send a Payload
+
+### Configuring a GitHub Webhook
+
+#### Enabling GitHub Payloads to the EC2 Listener
+
+To connect the repository to the EC2 webhook listener, a repository webhook was configured under **Settings -> Webhooks -> Add webhook** in `ceg3120-cicd-godwin20-f26`:
+
+* **Payload URL:** `http://3.84.105.167:9000/hooks/redeploy-container`
+* **Content type:** `application/json` (required so `adnanh/webhook` can parse JSON payload fields)
+* **Secret:** Configured with the exact shared secret stored in `/etc/webhook/hooks.json`
+* **SSL verification:** Disabled (using HTTP over port `9000`)
+* **Event selection:** Configured under *Let me select individual events* with **only** `Workflow runs` (`workflow_run`) selected
+
+#### Event Selection Justification (`workflow_run` vs. `push` and Alternatives)
+
+* **Chosen Event (`workflow_run`):** This event triggers whenever a GitHub Actions workflow run is requested or completed. Combined with the `trigger-rule` checks in `hooks.json` (`action == "completed"` and `workflow_run.conclusion == "success"`), the EC2 server only executes `refresh-container.sh` *after* the CI workflow finishes building and pushing the updated `latest` image to DockerHub.
+* **Why `push` was rejected:** A `push` event fires immediately when commits or tags arrive on GitHub—*before* GitHub Actions has built or uploaded the new container image. Triggering a deployment on `push` creates a race condition where the EC2 instance pulls the stale `latest` image still sitting on DockerHub.
+* **Why other events (`release`, `deployment_status`, `check_run`) were rejected:** A `release` event fires when a GitHub Release is published rather than confirming that the Docker build job succeeded. While `check_run` fires per individual job, `workflow_run` cleanly tracks the overall completion and conclusion status of the entire CI workflow pipeline in a single payload.
+
+#### Verifying Payload Delivery and End-to-End Deployment
+
+Successful delivery was verified by inspecting **Settings -> Webhooks -> Recent Deliveries** on GitHub (confirming an HTTP `200` response with `Redeploying container...`) alongside `sudo journalctl -u webhook.service` on the EC2 instance.
+
+![GitHub Webhook Recent Deliveries and Service Log](Images/webhook-delivery.png)
+*This screenshot shows GitHub's Recent Deliveries reporting a successful `200` delivery for a completed `workflow_run` alongside the matching `webhook.service` journal log entry on the EC2 instance.*
+
+To verify the full end-to-end pipeline without manually logging into the EC2 server, a visible text update was committed to `web-content/index.html` and pushed with a new semantic version tag (`git tag -a v1.0.1 -m "Release v1.0.1" && git push origin v1.0.1`). Once the GitHub Actions workflow completed, `docker ps` confirmed a new `CONTAINER ID` was running and refreshing the browser at `http://3.84.105.167` displayed the updated page content.
+
+![End-to-End Automated Deployment Proof](Images/end-to-end-test.png)
+*This screenshot shows `docker ps` before and after pushing a new version tag alongside the updated web page in a browser, proving the container refreshed automatically without manual SSH intervention.*
+
+#### Validating Webhook Authenticity (Negative Security Test)
+
+To prove that the listener rejects unauthenticated or spoofed requests, a manual `curl` POST request containing a forged JSON payload (`{"action":"completed","workflow_run":{"conclusion":"success"}}`)—but lacking a valid `X-Hub-Signature-256` HMAC header—was sent to `http://3.84.105.167:9000/hooks/redeploy-container`.
+
+The endpoint returned `Hook rules were not satisfied.`, the `webhook.service` logs recorded the failed HMAC rule evaluation, and `docker ps` confirmed that the running `CONTAINER ID` remained unchanged.
+
+![Negative Security Test Proof](Images/negative-test.png)
+*This screenshot shows the `curl` POST request without a valid HMAC signature being rejected by `webhook`, the corresponding `webhook.service` log entry, and `docker ps` confirming the active container ID did not change.*
+
+---
+
+### GitHub Webhooks vs. DockerHub Webhooks
+
+| Comparison Dimension | GitHub Webhooks (`workflow_run`) | DockerHub Webhooks |
+| :--- | :--- | :--- |
+| **Trigger Event & Pipeline Timing** | Fires when a GitHub Actions workflow completes (`action: completed`, `conclusion: success`), immediately after the `docker push` step finishes in CI. | Fires directly when a repository image tag (such as `latest`) is pushed and indexed on DockerHub's registry. |
+| **Sender Verification Mechanism** | Signs every HTTP request with an HMAC-SHA256 digest in the `X-Hub-Signature-256` header using a shared secret, enabling local cryptographic verification. | Does not sign payloads with an HMAC secret; instead includes a `callback_url` in the JSON body that the receiver can POST back to in order to validate delivery. |
+| **Network / Firewall Filtering** | GitHub publishes official webhook CIDR blocks via `https://api.github.com/meta` (`hooks`), allowing strict EC2 Security Group IP allowlisting. | DockerHub does not publish a narrow, dedicated static CIDR list exclusively for webhook senders, making strict IP-based Security Group filtering harder. |
+
+#### Selection Justification
+
+For this deployment, **GitHub webhooks** are the preferred choice over DockerHub webhooks. GitHub natively supports HMAC-SHA256 payload signing (`X-Hub-Signature-256`), which integrates directly with `adnanh/webhook`'s `payload-hmac-sha256` rule to block spoofed requests before any shell script executes. Additionally, combining GitHub's published `hooks` IP ranges in the AWS Security Group with workflow conclusion filtering ensures strong defense-in-depth while still triggering immediately once the new image is pushed to DockerHub.
+
 
 
 ### Resources
@@ -196,3 +251,6 @@ Running `sudo systemctl status webhook.service` verified that the service is bot
 * [`adnanh/webhook` Repository](https://github.com/adnanh/webhook): Referenced for CLI flags (`-hooks`, `-verbose`) and webhook endpoint URL structure (`/hooks/{id}`).
 * [`adnanh/webhook` Hook Rules Documentation](https://github.com/adnanh/webhook/blob/master/docs/Hook-Rules.md): Used to configure `and` trigger rules combining `payload-hmac-sha256` signature validation on `X-Hub-Signature-256` with JSON payload `value` matching.
 * [Linux Handbook — How to Create a `systemd` Service](https://linuxhandbook.com/create-systemd-services/): Referenced for structuring `[Unit]`, `[Service]`, and `[Install]` sections and using `systemctl daemon-reload`, `enable`, and `start`.
+* [GitHub Docs — Creating & Validating Webhooks](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks) and (https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries):Used for configuring `application/json` payloads, selecting the `workflow_run` event, and verifying `X-Hub-Signature-256` headers.
+* [GitHub Docs — Webhook Events and Payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads): Referenced to inspect the JSON payload structure of `workflow_run` (`action` and `workflow_run.conclusion`).
+* [Docker Docs — DockerHub Webhooks](https://docs.docker.com/docker-hub/repos/manage/webhooks/): Researched to compare DockerHub's `callback_url` webhook mechanism against GitHub's HMAC-signed webhooks.
