@@ -1,3 +1,43 @@
+# Continuous Deployment (CD) — Automated Container Delivery
+
+## Project Overview
+
+### Goal
+
+The goal of this project is to build an automated Continuous Deployment (CD) pipeline that keeps a containerized web application running in production on an AWS EC2 instance up to date whenever new release images are published. Building on the Continuous Integration (CI) workflow configured in Project 6 (`ceg3120-cicd-godwin20-f26`), this pipeline eliminates manual SSH logins and manual container restarts by automatically pulling the latest DockerHub image and recreating the running container as soon as a tagged release finishes building.
+
+### Tools and Roles
+
+* **GitHub & GitHub Actions:** Hosts the application source code, `Dockerfile`, and deployment configurations (`hayden445/ceg3120-project6` workflow). Pushing a semantic version tag (`v*.*.*`) triggers the CI workflow to build and push the updated `latest` image to DockerHub.
+* **GitHub Webhooks:** Sends an HTTP POST JSON payload containing an HMAC-SHA256 signature (`X-Hub-Signature-256`) to the EC2 server whenever a `workflow_run` event updates.
+* **DockerHub:** Serves as the container registry storing `hayden445/ceg3120-project6:latest` between the GitHub Actions build phase and the EC2 deployment pull phase.
+* **AWS EC2 (Ubuntu 24.04 LTS with Elastic IP):** Hosts the production runtime environment with a static public IPv4 address and strict Security Group firewall rules.
+* **`adnanh/webhook` (configured as a `systemd` service):** Listens on TCP port `9000`, validates incoming GitHub webhook signatures and payload rules (`action == "completed"` and `workflow_run.conclusion == "success"`), and invokes the deployment script.
+* **Bash Refresh Script (`refresh-container.sh`) & Docker Engine:** Stops and removes the outdated container, pulls the newly built `latest` image from DockerHub, and starts a detached container (`--restart unless-stopped`) serving HTTP traffic on port `80`.
+
+### Continuous Deployment Architecture Diagram
+
+```mermaid
+flowchart LR
+    subgraph GitHub ["GitHub (WSU-kduncan/ceg3120-cicd-godwin20-f26)"]
+        A[Developer pushes git tag v*.*.*] --> B[GitHub Actions CI Workflow]
+        B -->|Builds & pushes :latest| DH[(DockerHub Registry\nhayden445/ceg3120-project6)]
+        B -->|Workflow completes| C[GitHub Webhook\nEvent: workflow_run]
+    end
+
+    subgraph AWS ["AWS EC2 Instance (Elastic IP)"]
+        D[Security Group\nPort 9000: GitHub CIDR\nPort 80: 0.0.0.0/0] --> E[adnanh/webhook\nsystemd Service :9000]
+        E -->|1. Verify X-Hub-Signature-256\n2. Check completed & success| F[refresh-container.sh]
+        F -->|docker stop & rm| G[Old Container]
+        DH -->|docker pull :latest| F
+        F -->|docker run -d --restart unless-stopped| H[New Web Container :80]
+    end
+
+    C -->|HTTPS/HTTP POST JSON + HMAC| D
+    I[End User Browser] -->|HTTP :80| D
+```
+
+
 ## Part 1 - Script a Refresh
 
 ### EC2 Instance Details
@@ -21,7 +61,8 @@ To host the containerized web application reliably, an AWS EC2 instance was prov
 
 The inbound rules follow the principle of least privilege. SSH access (`22`) is restricted exclusively to my home IP address and the Wright State University CIDR block (`130.108.0.0/16`) rather than `0.0.0.0/0` to prevent unauthorized brute-force login attempts. HTTP traffic (`80`) is open to `0.0.0.0/0` so any user can view the live website in a browser. Finally, port `9000` (used by `adnanh/webhook`) is locked down to GitHub's official `hooks` IP ranges—retrieved from the GitHub Meta API—alongside my home IP for local testing, blocking unsolicited external traffic from hitting the deployment listener.
 
-![EC2 Instance and Security Group](images/ec2-security-group.png)
+![EC2 Instance and Security Group](Images/ec2-security-group.png)
+
 *This screenshot confirms the `t2.medium` EC2 instance is running with an assigned Elastic IP and shows the configured Security Group inbound rules for ports 22, 80, and 9000.*
 
 ---
@@ -53,6 +94,7 @@ docker --version
 docker ps
 ```
 ![Docker installed & running](Images/docker-running.png)
+
 *This screenshot proves Docker is installed and that the ubuntu user can run `docker ps` without requiring sudo privileges.*
 
 ### Testing on EC2 Instance
@@ -254,3 +296,5 @@ For this deployment, **GitHub webhooks** are the preferred choice over DockerHub
 * [GitHub Docs — Creating & Validating Webhooks](https://docs.github.com/en/webhooks/using-webhooks/creating-webhooks) and (https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries):Used for configuring `application/json` payloads, selecting the `workflow_run` event, and verifying `X-Hub-Signature-256` headers.
 * [GitHub Docs — Webhook Events and Payloads](https://docs.github.com/en/webhooks/webhook-events-and-payloads): Referenced to inspect the JSON payload structure of `workflow_run` (`action` and `workflow_run.conclusion`).
 * [Docker Docs — DockerHub Webhooks](https://docs.docker.com/docker-hub/repos/manage/webhooks/): Researched to compare DockerHub's `callback_url` webhook mechanism against GitHub's HMAC-signed webhooks.
+* [GitHub Blog — Mermaid Diagrams in Markdown](https://github.blog/developer-skills/github/include-diagrams-markdown-files-mermaid/): Referenced for syntax to render the continuous deployment architecture flowchart directly inside `README-CD.md`.
+* [Google Gemini](gemini.google.com): Used for troubleshooting for when I ran into issues throughout this project.
