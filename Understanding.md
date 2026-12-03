@@ -110,29 +110,84 @@ echo "Container refresh complete!"
 - **Explained:**
     - `echo "Container refresh complete!"`: Prints a status message to standard output and logs once the new container is up and running.
 
-
-### Installing Docker on Ubuntu on the EC2 instance
-
-### How to run Docker container from image
-
-### How to verify that the container is successfully serving the web application
-
-### Scripting Container Application Refresh Breakdown 
-#### What the bash script does:
-
-
 ### Resources
 1. [docker container](https://docs.docker.com/reference/cli/docker/container/): Referenced this website for the container lifecycle commands and restart polices used in `refresh-container.sh`.
 2. [Bash Reference Manual](https://www.gnu.org/software/bash/manual/bash.html): Referenced this bash manual for covering standard error redirection and command chaining so the script continues if no existing container is running.
 
 ## Part 2 - Listen
-### How to install `adnanh's webhook` on EC2 instance
 
-### webhook hook configuration file breakdown
-#### What the hook configuration file does:
+### Breaking down `hooks.json`
+```
+"id": "redeploy-container",
+    "execute-command": "/home/ubuntu/scripts/refresh-container.sh",
+    "command-working-directory": "/home/ubuntu/scripts",
+    "response-message": "Redeploying container...",
+```
+- **Explained:**
+    - `"id": "redeploy-container"`: Defines the URL for this specific hook, which is `http://3.84.105.167:9000/hooks/redeploy-container`
+    - `"execute-command": "/home/ubuntu/scripts/refresh-container.sh"`: Specifies the exact executable script `webhook` runs once all trigger rules pass.
+    - `"command-working-directory": "/home/ubuntu/scripts"`: Sets the working directory in which `refresh-container.sh` executes.
+    - `"response-message": "Redeploying container..."`: The HTTP response body sent back to GitHub (visible under Recent Deliveries on GitHub) when a request satisfies all rules and triggers the script.
 
-### `webhook.service` breakdown
-#### what `webhook.service` does:
+```
+"trigger-rule": 
+      "and": 
+```
+- **Explained:** 
+    - `"trigger-rule":` & `"and":`: Combines three separate validation conditions inside a `AND` block so every rule must be `true` before `refresh-container.sh` is allowed to run
+
+```
+"match": {
+            "type": "payload-hmac-sha256",
+            "secret": "ceg3120fall2026",
+            "parameter": {
+              "source": "header",
+              "name": "X-Hub-Signature-256"
+            }
+          }
+```
+- **Explained:**
+    - `"type": "payload-hmac-sha256"`: Tells `webhook` to compute an HMAC-SHA256 hash of the raw incoming HTTP request using `"secret": "ceg3120fall2026"`.
+    - `"parameter": { "source": "header", "name": "X-Hub-Signature-256" }`: Compares that computed hash against the `X-Hub-Signature-256` header sent by GitHub, blocking any unauthenticated requests.
+
+```
+"match": {
+            "type": "value",
+            "value": "completed",
+            "parameter": {
+              "source": "payload",
+              "name": "action"
+            }
+          }
+```
+- **Explained:**
+    - `"type": "value"` and `"value": "completed"`: Inspects the JSON payload's `"action"` field (`"source": "payload", "name": "action" `) to ensure the script ignores `"requested"` or `"in_progress"` `workflow_run` events and only continues once the workflow has finished.
+
+```
+"match": {
+            "type": "value",
+            "value": "success",
+            "parameter": {
+              "source": "payload",
+              "name": "workflow_run.conclusion"
+            }
+          }
+```
+- **Explained:**
+    - `"type": "value"` and `"value": "success"`: Checks the nested `workflow_run.conclusion` field in the JSON payload to confirm that the GitHub Actions workflow completed with a `"success"` status. This is ensuring the updated `latest` image is available on DockerHub before redeploying. Do this ensure the prevention of failed or cancelled builds from triggering a container refresh.
+
+
+### Resources
+
+1. [`adnanh/webhook`- Hook Definition Documentation](https://github.com/adnanh/webhook/blob/master/docs/Hook-Definition.md): for top-level hook object properties (`id`, `execute-command`, `command-working-directory`, `response-message`, and `trigger-rule`).
+2. [`adnanh/webhook`- Hook Definition Documentation](https://github.com/adnanh/webhook/blob/master/docs/Hook-Rules.md): Reference for combining rules with `and` logic, validating GitHub's `X-Hub-Signature-256` header using `payload-hmac-sha256`, and matching JSON payload fields (`type: "value"`).
+3. [`adnanh/webhook`- Hook Examples](https://github.com/adnanh/webhook/blob/master/docs/Hook-Examples.md): Referenced for examples demonstrating incoming GitHub webhooks with `payload-hmac-sha256` signature validation and nested JSON payload parameter extraction.
+4. [GitHub Docs — Validating Webhook Deliveries](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries): Referenced to understand how X-Hub-Signature-256 HMAC-SHA256 digests are generated from the shared webhook secret and request payload.
+
+
+
+### Breaking down `webhook.service` 
+
 
 
 ### Resources
