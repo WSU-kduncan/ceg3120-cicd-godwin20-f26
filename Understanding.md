@@ -150,6 +150,11 @@ echo "Container refresh complete!"
     - `"type": "payload-hmac-sha256"`: Tells `webhook` to compute an HMAC-SHA256 hash of the raw incoming HTTP request using `"secret": "ceg3120fall2026"`.
     - `"parameter": { "source": "header", "name": "X-Hub-Signature-256" }`: Compares that computed hash against the `X-Hub-Signature-256` header sent by GitHub, blocking any unauthenticated requests.
 
+
+![Screenshot of hooks.json trigger rule 1 value](Images/trigger_rule_1.png)
+
+*This is a screenshot that was from GitHub Webhooks Recent Deliveries that is showing what value in the `header` is needed this particular trigger rule, which is underlined in red.*
+
 ```
 "match": {
             "type": "value",
@@ -162,6 +167,11 @@ echo "Container refresh complete!"
 ```
 - **Explained:**
     - `"type": "value"` and `"value": "completed"`: Inspects the JSON payload's `"action"` field (`"source": "payload", "name": "action" `) to ensure the script ignores `"requested"` or `"in_progress"` `workflow_run` events and only continues once the workflow has finished.
+
+
+![Screenshot of hooks.json trigger rule 2 value](Images/trigger_rule_2.png)
+
+*This is a screenshot that was from GitHub Webhooks Recent Deliveries that is showing what value in the `payload` that needs to equal `"completed"` for this particular trigger rule to be true*
 
 ```
 "match": {
@@ -176,6 +186,10 @@ echo "Container refresh complete!"
 - **Explained:**
     - `"type": "value"` and `"value": "success"`: Checks the nested `workflow_run.conclusion` field in the JSON payload to confirm that the GitHub Actions workflow completed with a `"success"` status. This is ensuring the updated `latest` image is available on DockerHub before redeploying. Do this ensure the prevention of failed or cancelled builds from triggering a container refresh.
 
+
+![Screenshot of hooks.json trigger rule 3 value](Images/trigger_rule_3.png)
+
+*This is a screenshot that was from GitHub Webhooks Recent Deliveries that is showing what value in the `payload` that needs to equal `"success"` for this particular trigger rule to be true, which is found in `"workflow_run"` (underlined in red) located at `"conclusion"` (circled in red).*
 
 ### Resources
 
