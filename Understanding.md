@@ -188,10 +188,44 @@ echo "Container refresh complete!"
 
 ### Breaking down `webhook.service` 
 
+```
+[Unit]
+Description=GitHub Webhook Listener for Container Deployment
+After=network.target docker.service
+Requires=docker.service
+```
+- **Explained:**
+    - `Description=GitHub Webhook Listener for Container Deployment`:Provides a human readable label displayed when inspecting the service with `systemctl status webhook.service`.
+    - `After=network.target docker.service`: Sets a startup order so `systemd` waits until networking and the Docker daemon are initialized before starting the webhook listener.
+    - `Requires=docker.service`: Hard dependency on Docker so the listener does not run without the container engine available to execute `refresh-container.sh`.
 
+```
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+ExecStart=/usr/bin/webhook -hooks /etc/webhook/hooks.json -verbose
+Restart=always
+RestartSec=5
+```
+- **Explained:**
+    - `Type=simple`: Tells `systemd` that the command launched by `ExecStart` is the main foreground service process itself.
+    - `User=ubuntu` & `Group=ubuntu`: Runs the service under the non-root `ubuntu` user and group (which belong to the docker group), allowing `refresh-container.sh` to run `docker` commands without `sudo` while limiting root exposure.
+    - `ExecStart=/usr/bin/webhook -hooks /etc/webhook/hooks.json -verbose`: The command `systemd` runs to start the listener, pointing it to my hook rules in `/etc/webhook/hooks.json` and enabling verbose logging so every incoming request and rule check is recorded in `journalctl`.
+    - `Restart=always`: Automatically restarts the `webhook` process if it crashes, exits unexpectedly, or is terminated
+    - `RestartSec=5`: Waits 5 seconds before attempting a restart to prevent rapid crash loops.
+
+```
+[Install]
+WantedBy=multi-user.target
+```
+- **Explained:**
+    - `WantedBy=multi-user.target`: Links the service to Ubuntu's standard multi-user boot target when `systemctl enable webhook.service` is ran. This ensures the listener starts automatically every time the EC2 instance boots.
 
 ### Resources
-[]():
+1. [How to create a `systemd` service in Linux](https://linuxhandbook.com/create-systemd-services/): Referenced for structuring `[Unit]`, `[Service]`, and `[Install]` sections and enabling/starting custom services with `systemctl`.
+2. [systemd.unit — Unit configuration](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): Referenced for `[Unit]` dependencies (`After=`, `Requires=`) and `[Install]` boot targets (`WantedBy=multi-user.target`).
+3. [systemd.service — Service unit configuration](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html): reference for `[Service]` directives including `Type=simple`, `User=`, `Group=`, `ExecStart=`, `Restart=always`, and `RestartSec=5`.
 
 ## Part 3 - Send a Payload
 
