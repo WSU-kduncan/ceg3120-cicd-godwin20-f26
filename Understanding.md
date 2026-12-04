@@ -227,13 +227,24 @@ WantedBy=multi-user.target
 2. [systemd.unit — Unit configuration](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): Referenced for `[Unit]` dependencies (`After=`, `Requires=`) and `[Install]` boot targets (`WantedBy=multi-user.target`).
 3. [systemd.service — Service unit configuration](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html): reference for `[Service]` directives including `Type=simple`, `User=`, `Group=`, `ExecStart=`, `Restart=always`, and `RestartSec=5`.
 
-## Part 3 - Send a Payload
+# AI Use for Project 6 and Project 7
 
-### How GitHub webhook work
+#### Goal:
+The goal of this section is for me to further explain how AI was used in the completion of Project 6 and Project 7.
 
-### Why use GitHub webhook for this project?
+## How AI was used
 
-### Why we configured our GitHub webhook
+### Development and Troubleshooting of `hooks.json`
+- **Explained:** AI was used in the development and troubleshooting of my `hooks.json` file. I would write a portion of the program and then prompt AI to see if it was correct, then is would reply with the corrected version. I then would use the corrected portion for my program.
+
+### Structuring markdown files
+- **Explained:** AI was used in the structuring of `README-CI.md` and `README-CD.md` by me drafting up a brief outline of the description for that portion of documentation and then used AI to elaborate in more detail.
+
+### Finding sources
+- **Explained:** AI was to find sources that were used as reference material for the various programs and concepts that were developed for the completion of project 6 and project 7. 
+
+## Drawback of AI Use
+- **Explained:** The main drawback that I found with using AI for project 6 and project 7 was that I found myself being unable to demonstrate or explain certain portions of my projects because the concepts that were developed and completed were not concrete in my mind. What I mean by this is when I was asked during my demonstration to do certain commands in the terminal, I found myself struggling to do so because the commands were not instilled in my mind due to the lack of practice. 
 
 ### Resources
-[]():
+1. [Google Gemini](gemini.google.com): This was the AI that was used.
